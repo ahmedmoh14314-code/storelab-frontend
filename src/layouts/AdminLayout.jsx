@@ -1,11 +1,12 @@
-import { AppShell, Avatar, Burger, Button, Group, NavLink, Stack, Text } from '@mantine/core';
+import { ActionIcon, AppShell, Avatar, Burger, Button, Group, Menu, NavLink, Stack, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
-  IconBuildingStore, IconCategory, IconLayoutDashboard, IconPackage, IconReceipt,
+  IconBuildingStore, IconCategory, IconLayoutDashboard, IconLogout, IconPackage, IconReceipt,
 } from '@tabler/icons-react';
-import { Link, Outlet, useLocation } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import Logo from '../components/Logo';
+import { useAuth } from '../context/AuthContext';
 
 const LINKS = [
   { label: 'Dashboard', to: '/admin', icon: IconLayoutDashboard, exact: true },
@@ -17,6 +18,13 @@ const LINKS = [
 export default function AdminLayout() {
   const [opened, { toggle, close }] = useDisclosure();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
+
+  const handleLogout = () => {
+    navigate('/', { replace: true });
+    logout();
+  };
 
   return (
     <AppShell
@@ -35,7 +43,21 @@ export default function AdminLayout() {
             <Button component={Link} to="/" variant="default" size="xs" leftSection={<IconBuildingStore size={14} />} visibleFrom="xs">
               View store
             </Button>
-            <Avatar radius="xl" color="navy">AD</Avatar>
+            <Menu position="bottom-end" shadow="md" width={220}>
+              <Menu.Target>
+                <ActionIcon variant="subtle" radius="xl" size="lg" aria-label="Account">
+                  <Avatar radius="xl" color="initials" name={user?.name} size={34} />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Label>
+                  <Text fz="sm" fw={600} c="dark">{user?.name}</Text>
+                  <Text fz="xs" c="dimmed" truncate>{user?.email}</Text>
+                </Menu.Label>
+                <Menu.Divider />
+                <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={handleLogout}>Log out</Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
           </Group>
         </Group>
       </AppShell.Header>

@@ -11,8 +11,10 @@ import {
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import Logo from '../components/Logo';
+import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { categories } from '../data/products';
+import { useApi } from '../hooks/useApi';
+import { getCategories } from '../services/catalog';
 
 const YEAR = new Date().getFullYear();
 
@@ -46,32 +48,65 @@ function SearchBox({ onDone }) {
 }
 
 function UserMenu() {
+  const { user, isAdmin, logout } = useAuth();
+  const navigate = useNavigate();
+
+  // Leave protected pages first so guards don't remember them as "return to".
+  const handleLogout = () => {
+    navigate('/', { replace: true });
+    logout();
+  };
+
   return (
-    <Menu width={220} position="bottom-end" shadow="md">
+    <Menu width={230} position="bottom-end" shadow="md">
       <Menu.Target>
         <ActionIcon variant="subtle" color="gray" size="lg" radius="xl" aria-label="Account">
-          <Avatar size={30} radius="xl" color="navy">
-            <IconUser size={16} />
-          </Avatar>
+          {user ? (
+            <Avatar size={30} radius="xl" color="initials" name={user.name} />
+          ) : (
+            <Avatar size={30} radius="xl" color="navy"><IconUser size={16} /></Avatar>
+          )}
         </ActionIcon>
       </Menu.Target>
       <Menu.Dropdown>
-        <Menu.Label>Account</Menu.Label>
-        <Menu.Item component={Link} to="/login" leftSection={<IconLogin size={16} />}>Sign in</Menu.Item>
-        <Menu.Item component={Link} to="/register" leftSection={<IconUserPlus size={16} />}>Create account</Menu.Item>
-        <Menu.Item component={Link} to="/orders" leftSection={<IconPackage size={16} />}>My orders</Menu.Item>
-        <Menu.Divider />
-        <Menu.Item component={Link} to="/admin" leftSection={<IconLayoutDashboard size={16} />}>Admin panel</Menu.Item>
-        <Menu.Item color="red" leftSection={<IconLogout size={16} />}>Log out</Menu.Item>
+        {user ? (
+          <>
+            <Menu.Label>
+              <Text fz="sm" fw={600} c="dark">{user.name}</Text>
+              <Text fz="xs" c="dimmed" truncate>{user.email}</Text>
+            </Menu.Label>
+            <Menu.Divider />
+            <Menu.Item component={Link} to="/orders" leftSection={<IconPackage size={16} />}>My orders</Menu.Item>
+            {isAdmin && (
+              <Menu.Item component={Link} to="/admin" leftSection={<IconLayoutDashboard size={16} />}>Admin panel</Menu.Item>
+            )}
+            <Menu.Divider />
+            <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={handleLogout}>Log out</Menu.Item>
+          </>
+        ) : (
+          <>
+            <Menu.Label>Account</Menu.Label>
+            <Menu.Item component={Link} to="/login" leftSection={<IconLogin size={16} />}>Sign in</Menu.Item>
+            <Menu.Item component={Link} to="/register" leftSection={<IconUserPlus size={16} />}>Create account</Menu.Item>
+          </>
+        )}
       </Menu.Dropdown>
     </Menu>
   );
 }
 
-function Header() {
+function Header({ categories }) {
   const [opened, { toggle, close }] = useDisclosure(false);
   const { count } = useCart();
+  const { user, isAdmin, logout } = useAuth();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+
+  const handleLogout = () => {
+    close();
+    navigate('/', { replace: true });
+    logout();
+  };
 
   const isActive = (to) => (to === '/' ? pathname === '/' : pathname.startsWith(to));
 
@@ -79,7 +114,7 @@ function Header() {
     <Box component="header" pos="sticky" top={0} bg="white" style={{ zIndex: 100, borderBottom: '1px solid var(--mantine-color-gray-2)' }}>
       <Box bg="navy.9" py={6}>
         <Text c="white" fz="xs" ta="center" fw={500}>
-          Free shipping on orders over $100 · 30-day easy returns
+          Free shipping on every order · Pay cash on delivery
         </Text>
       </Box>
 
@@ -123,25 +158,34 @@ function Header() {
             {NAV.map((item) => (
               <NavLink key={item.to} component={Link} to={item.to} label={item.label} active={isActive(item.to)} onClick={close} fw={600} />
             ))}
+            {isAdmin && <NavLink component={Link} to="/admin" label="Admin panel" onClick={close} fw={600} />}
           </Box>
-          <Divider label="Categories" labelPosition="left" />
-          <Box>
-            {categories.map((c) => (
-              <NavLink key={c.id} component={Link} to={`/products?category=${c.id}`} label={c.name} onClick={close} />
-            ))}
-          </Box>
+          {categories.length > 0 && (
+            <>
+              <Divider label="Categories" labelPosition="left" />
+              <Box>
+                {categories.map((c) => (
+                  <NavLink key={c.id} component={Link} to={`/products?category=${c.id}`} label={c.name} onClick={close} />
+                ))}
+              </Box>
+            </>
+          )}
           <Divider />
-          <Group grow>
-            <Button component={Link} to="/login" variant="default" onClick={close}>Sign in</Button>
-            <Button component={Link} to="/register" onClick={close}>Register</Button>
-          </Group>
+          {user ? (
+            <Button variant="light" color="red" onClick={handleLogout}>Log out</Button>
+          ) : (
+            <Group grow>
+              <Button component={Link} to="/login" variant="default" onClick={close}>Sign in</Button>
+              <Button component={Link} to="/register" onClick={close}>Register</Button>
+            </Group>
+          )}
         </Stack>
       </Drawer>
     </Box>
   );
 }
 
-function Footer() {
+function Footer({ categories }) {
   const columns = [
     { title: 'Shop', links: categories.slice(0, 4).map((c) => ({ label: c.name, to: `/products?category=${c.id}` })) },
     { title: 'Account', links: [{ label: 'Sign in', to: '/login' }, { label: 'Register', to: '/register' }, { label: 'My orders', to: '/orders' }, { label: 'Cart', to: '/cart' }] },
@@ -181,17 +225,19 @@ function Footer() {
 
 export default function StoreLayout() {
   const { pathname } = useLocation();
+  const { data: categories } = useApi(getCategories);
+
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
 
   return (
     <Box bg="gray.0" mih="100vh" style={{ display: 'flex', flexDirection: 'column' }}>
-      <Header />
+      <Header categories={categories ?? []} />
       <Box component="main" style={{ flex: 1 }}>
         <Outlet />
       </Box>
-      <Footer />
+      <Footer categories={categories ?? []} />
     </Box>
   );
 }

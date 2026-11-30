@@ -1,23 +1,26 @@
 import {
-  Anchor, Container, Grid, Group, Image, Paper, Stack, Stepper, Text, Title, Alert,
+  Anchor, Box, Container, Grid, Group, Paper, Stack, Stepper, Text, Title,
 } from '@mantine/core';
-import { IconArrowLeft, IconReceiptOff, IconX } from '@tabler/icons-react';
+import { IconArrowLeft, IconReceiptOff } from '@tabler/icons-react';
 import { Link, useParams } from 'react-router-dom';
 
 import EmptyBlock from '../../components/EmptyBlock';
+import ErrorState from '../../components/ErrorState';
+import LoadingState from '../../components/LoadingState';
 import OrderStatusBadge from '../../components/OrderStatusBadge';
 import OrderSummary from '../../components/OrderSummary';
-import { getOrder, orderTotal } from '../../data/orders';
-import { getProduct } from '../../data/products';
+import ProductImage from '../../components/ProductImage';
+import { useApi } from '../../hooks/useApi';
+import { ORDER_FLOW, getMyOrder } from '../../services/orders';
 import { formatDate, formatPrice } from '../../utils/format';
-
-const STEPS = ['pending', 'processing', 'shipped', 'delivered'];
 
 export default function OrderDetails() {
   const { id } = useParams();
-  const order = getOrder(id);
+  const { data: order, loading, error, reload } = useApi(() => getMyOrder(id), [id]);
 
-  if (!order) {
+  if (loading) return <LoadingState />;
+
+  if (error?.status === 404) {
     return (
       <Container size="md" py={64}>
         <EmptyBlock icon={IconReceiptOff} title="Order not found" description="We couldn't find this order." actionLabel="Back to my orders" actionTo="/orders" />
@@ -25,7 +28,13 @@ export default function OrderDetails() {
     );
   }
 
-  const cancelled = order.status === 'cancelled';
+  if (error) {
+    return (
+      <Container size="md" py={64}>
+        <ErrorState error={error} onRetry={reload} title="Could not load this order" />
+      </Container>
+    );
+  }
 
   return (
     <Container size="lg" py={{ base: 'xl', md: 48 }}>
@@ -42,18 +51,12 @@ export default function OrderDetails() {
       </Group>
 
       <Paper withBorder p="lg" mb="xl">
-        {cancelled ? (
-          <Alert color="red" icon={<IconX size={18} />} title="This order was cancelled">
-            If you were charged, the refund will appear within 5–7 business days.
-          </Alert>
-        ) : (
-          <Stepper active={STEPS.indexOf(order.status) + 1} size="sm" allowNextStepsSelect={false}>
-            <Stepper.Step label="Placed" description="Order received" />
-            <Stepper.Step label="Processing" description="Preparing items" />
-            <Stepper.Step label="Shipped" description="On the way" />
-            <Stepper.Step label="Delivered" description="Enjoy!" />
-          </Stepper>
-        )}
+        <Stepper active={ORDER_FLOW.indexOf(order.status) + 1} size="sm" allowNextStepsSelect={false}>
+          <Stepper.Step label="Placed" description="Order received" />
+          <Stepper.Step label="Processing" description="Preparing items" />
+          <Stepper.Step label="Shipped" description="On the way" />
+          <Stepper.Step label="Delivered" description="Enjoy!" />
+        </Stepper>
       </Paper>
 
       <Grid gutter="xl">
@@ -62,13 +65,15 @@ export default function OrderDetails() {
             <Title order={4} mb="md">Items</Title>
             <Stack gap="md">
               {order.items.map((item) => (
-                <Group key={item.productId} wrap="nowrap" gap="md">
-                  <Image src={getProduct(item.productId)?.image} w={64} h={64} radius="md" alt={item.name} />
+                <Group key={item.id} wrap="nowrap" gap="md">
+                  <Box w={64} h={64} style={{ borderRadius: 'var(--mantine-radius-md)', overflow: 'hidden', flexShrink: 0 }}>
+                    <ProductImage src={item.product.image} alt={item.product.name} h="100%" iconSize={22} />
+                  </Box>
                   <Stack gap={0} style={{ flex: 1 }}>
-                    <Text fw={600}>{item.name}</Text>
-                    <Text fz="sm" c="dimmed">{item.quantity} × {formatPrice(item.price)}</Text>
+                    <Anchor component={Link} to={`/products/${item.product.id}`} fw={600} c="navy.9">{item.product.name}</Anchor>
+                    <Text fz="sm" c="dimmed">{item.quantity} × {formatPrice(item.unitPrice)}</Text>
                   </Stack>
-                  <Text fw={700}>{formatPrice(item.price * item.quantity)}</Text>
+                  <Text fw={700}>{formatPrice(item.unitPrice * item.quantity)}</Text>
                 </Group>
               ))}
             </Stack>
@@ -79,13 +84,12 @@ export default function OrderDetails() {
           <Stack gap="lg">
             <Paper withBorder p="lg">
               <Title order={4} mb="md">Summary</Title>
-              <OrderSummary subtotal={orderTotal(order)} />
+              <OrderSummary subtotal={order.total} />
             </Paper>
             <Paper withBorder p="lg">
-              <Title order={4} mb="sm">Shipping address</Title>
+              <Title order={4} mb="sm">Shipping to</Title>
               <Text fw={600}>{order.shipping.name}</Text>
               <Text fz="sm" c="dimmed">{order.shipping.address}</Text>
-              <Text fz="sm" c="dimmed">{order.shipping.city}, {order.shipping.postalCode}</Text>
               <Text fz="sm" c="dimmed">{order.shipping.phone}</Text>
             </Paper>
           </Stack>

@@ -1,34 +1,45 @@
 import { useMemo } from 'react';
 import {
-  Box, Chip, Container, Grid, Group, NavLink, Paper, ScrollArea, Select, SimpleGrid, Stack,
+  Chip, Container, Grid, Group, NavLink, Paper, ScrollArea, Select, SimpleGrid, Stack,
   Text, TextInput, Title,
 } from '@mantine/core';
-import { IconSearch, IconMoodEmpty } from '@tabler/icons-react';
+import { IconMoodEmpty, IconSearch } from '@tabler/icons-react';
 import { useSearchParams } from 'react-router-dom';
 
-import ProductCard from '../../components/ProductCard';
 import EmptyBlock from '../../components/EmptyBlock';
-import { categories, getCategory, products } from '../../data/products';
+import ErrorState from '../../components/ErrorState';
+import ProductCard from '../../components/ProductCard';
+import ProductGridSkeleton from '../../components/ProductGridSkeleton';
+import { useApi } from '../../hooks/useApi';
+import { getCategories, getProducts } from '../../services/catalog';
+import { plural } from '../../utils/format';
 
 const SORTS = [
-  { value: 'featured', label: 'Featured' },
+  { value: 'newest', label: 'Newest' },
   { value: 'price-asc', label: 'Price: low to high' },
   { value: 'price-desc', label: 'Price: high to low' },
-  { value: 'rating', label: 'Top rated' },
+  { value: 'name', label: 'Name: A to Z' },
 ];
 
 const sorters = {
-  featured: (a, b) => Number(b.featured) - Number(a.featured),
+  newest: (a, b) => b.id - a.id,
   'price-asc': (a, b) => a.price - b.price,
   'price-desc': (a, b) => b.price - a.price,
-  rating: (a, b) => b.rating - a.rating,
+  name: (a, b) => a.name.localeCompare(b.name),
 };
 
+const inCategory = (product, id) => product.categories.some((c) => c.id === Number(id));
+
+const loadCatalog = () => Promise.all([getProducts(), getCategories()]);
+
 export default function Products() {
+  const { data, loading, error, reload } = useApi(loadCatalog);
+  const [products = [], categories = []] = data ?? [];
+
   const [params, setParams] = useSearchParams();
   const categoryId = params.get('category') ?? 'all';
   const query = params.get('q') ?? '';
-  const sort = params.get('sort') ?? 'featured';
+  const sort = params.get('sort') ?? 'newest';
 
   const setParam = (key, value, empty) => {
     const next = new URLSearchParams(params);
@@ -40,19 +51,21 @@ export default function Products() {
   const visible = useMemo(
     () =>
       products
-        .filter((p) => categoryId === 'all' || p.categoryIds.includes(Number(categoryId)))
+        .filter((p) => categoryId === 'all' || inCategory(p, categoryId))
         .filter((p) => p.name.toLowerCase().includes(query.toLowerCase()))
-        .sort(sorters[sort] ?? sorters.featured),
-    [categoryId, query, sort],
+        .sort(sorters[sort] ?? sorters.newest),
+    [products, categoryId, query, sort],
   );
 
-  const current = categoryId === 'all' ? null : getCategory(categoryId);
+  const current = categories.find((c) => String(c.id) === categoryId);
 
   return (
     <Container py={{ base: 'xl', md: 48 }}>
       <Stack gap={4} mb="xl">
         <Title order={1} fz={{ base: 28, md: 36 }}>{current ? current.name : 'All products'}</Title>
-        <Text c="dimmed">{current ? current.description : 'Browse our full collection of quality products.'}</Text>
+        <Text c="dimmed">
+          {current ? `Browse our ${current.name.toLowerCase()} collection.` : 'Browse our full collection of quality products.'}
+        </Text>
       </Stack>
 
       {/* Category chips for small screens */}
@@ -69,15 +82,20 @@ export default function Products() {
         <Grid.Col span={{ base: 12, md: 3 }} visibleFrom="md">
           <Paper withBorder p="md" pos="sticky" top={130}>
             <Text fw={700} mb="sm">Categories</Text>
-            <NavLink label="All products" active={categoryId === 'all'} onClick={() => setParam('category', 'all', 'all')}
-              rightSection={<Text fz="xs" c="dimmed">{products.length}</Text>} style={{ borderRadius: 8 }} />
+            <NavLink
+              label="All products"
+              active={categoryId === 'all'}
+              onClick={() => setParam('category', 'all', 'all')}
+              rightSection={<Text fz="xs" c="dimmed">{products.length}</Text>}
+              style={{ borderRadius: 8 }}
+            />
             {categories.map((c) => (
               <NavLink
                 key={c.id}
                 label={c.name}
                 active={categoryId === String(c.id)}
                 onClick={() => setParam('category', String(c.id), 'all')}
-                rightSection={<Text fz="xs" c="dimmed">{products.filter((p) => p.categoryIds.includes(c.id)).length}</Text>}
+                rightSection={<Text fz="xs" c="dimmed">{products.filter((p) => inCategory(p, c.id)).length}</Text>}
                 style={{ borderRadius: 8 }}
               />
             ))}
@@ -95,12 +113,16 @@ export default function Products() {
               maw={360}
             />
             <Group gap="sm">
-              <Text fz="sm" c="dimmed" visibleFrom="xs">{visible.length} items</Text>
-              <Select data={SORTS} value={sort} onChange={(v) => setParam('sort', v, 'featured')} w={190} allowDeselect={false} />
+              {!loading && <Text fz="sm" c="dimmed" visibleFrom="xs">{plural(visible.length, 'item')}</Text>}
+              <Select data={SORTS} value={sort} onChange={(v) => setParam('sort', v, 'newest')} w={190} allowDeselect={false} />
             </Group>
           </Group>
 
-          {visible.length === 0 ? (
+          {error ? (
+            <ErrorState error={error} onRetry={reload} title="Could not load products" />
+          ) : loading ? (
+            <ProductGridSkeleton />
+          ) : visible.length === 0 ? (
             <EmptyBlock
               icon={IconMoodEmpty}
               title="No products found"
@@ -110,7 +132,7 @@ export default function Products() {
             />
           ) : (
             <SimpleGrid cols={{ base: 1, xs: 2, lg: 3 }} spacing="lg">
-              {visible.map((p) => <Box key={p.id}><ProductCard product={p} /></Box>)}
+              {visible.map((p) => <ProductCard key={p.id} product={p} />)}
             </SimpleGrid>
           )}
         </Grid.Col>

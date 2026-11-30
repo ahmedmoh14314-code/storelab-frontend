@@ -1,39 +1,92 @@
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Anchor, AspectRatio, Button, Center, Grid, Group, Image, MultiSelect, NumberInput, Paper, Stack,
+  Alert, Anchor, AspectRatio, Button, FileButton, Grid, Group, MultiSelect, NumberInput, Paper, Stack,
   Switch, Text, Textarea, TextInput, Title,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
-import { IconArrowLeft, IconPhoto } from '@tabler/icons-react';
-import { Link, useParams } from 'react-router-dom';
+import { notifications } from '@mantine/notifications';
+import { IconAlertCircle, IconArrowLeft, IconUpload, IconX } from '@tabler/icons-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import EmptyBlock from '../../components/EmptyBlock';
-import { categories, getProduct } from '../../data/products';
+import ErrorState from '../../components/ErrorState';
+import LoadingState from '../../components/LoadingState';
+import ProductImage from '../../components/ProductImage';
+import { useApi } from '../../hooks/useApi';
+import { toFormErrors } from '../../services/api';
+import {
+  createProduct, getCategories, getProduct, syncProductCategories, updateProduct,
+} from '../../services/catalog';
 
-const EMPTY = { name: '', description: '', price: '', comparePrice: '', stock: 0, categoryIds: [], image: '', featured: false };
+const MAX_IMAGE_MB = 2;
+
+// API field names → form field names
+const FIELD_MAP = { stock_quantity: 'stock', is_active: 'isActive' };
+
+const loadForm = (id) => Promise.all([getCategories(), id ? getProduct(id) : Promise.resolve(null)]);
 
 export default function ProductForm() {
   const { id } = useParams();
-  const editing = Boolean(id);
-  const product = editing ? getProduct(id) : null;
+  const { data, loading, error, reload } = useApi(() => loadForm(id), [id]);
+
+  if (loading) return <LoadingState />;
+
+  if (error?.status === 404) {
+    return <EmptyBlock title="Product not found" description="This product doesn't exist or is inactive." actionLabel="Back to products" actionTo="/admin/products" />;
+  }
+  if (error) return <ErrorState error={error} onRetry={reload} />;
+
+  const [categories, product] = data;
+  return <ProductFormView key={id ?? 'new'} categories={categories} product={product} />;
+}
+
+function ProductFormView({ categories, product }) {
+  const editing = Boolean(product);
+  const navigate = useNavigate();
+  const [saving, setSaving] = useState(false);
+  const [serverError, setServerError] = useState(null);
 
   const form = useForm({
-    initialValues: product
-      ? { ...EMPTY, ...product, categoryIds: product.categoryIds.map(String), comparePrice: product.comparePrice ?? '' }
-      : EMPTY,
+    initialValues: {
+      name: product?.name ?? '',
+      description: product?.description ?? '',
+      price: product?.price ?? '',
+      stock: product?.stock ?? 0,
+      isActive: product?.isActive ?? true,
+      categoryIds: product?.categories.map((c) => String(c.id)) ?? [],
+      image: null, // a new File, if the admin picks one
+    },
     validate: {
       name: (v) => (v.trim() ? null : 'Name is required'),
-      price: (v) => (v > 0 ? null : 'Price must be greater than 0'),
-      stock: (v) => (v >= 0 ? null : 'Stock cannot be negative'),
-      categoryIds: (v) => (v.length ? null : 'Pick at least one category'),
+      price: (v) => (Number(v) > 0 ? null : 'Price must be greater than 0'),
+      stock: (v) => (Number.isInteger(Number(v)) && Number(v) >= 0 ? null : 'Stock must be 0 or more'),
+      image: (f) => (f && f.size > MAX_IMAGE_MB * 1024 * 1024 ? `Image must be under ${MAX_IMAGE_MB} MB` : null),
     },
   });
 
-  if (editing && !product) {
-    return <EmptyBlock title="Product not found" description="This product doesn't exist." actionLabel="Back to products" actionTo="/admin/products" />;
-  }
+  // Preview: the newly picked file, otherwise the current image.
+  const pickedFile = form.values.image;
+  const preview = useMemo(() => (pickedFile ? URL.createObjectURL(pickedFile) : null), [pickedFile]);
+  useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
 
-  // UI only: send to the create/update endpoint later.
-  const handleSubmit = () => {};
+  const handleSubmit = async (values) => {
+    setSaving(true);
+    setServerError(null);
+    try {
+      const saved = editing ? await updateProduct(product.id, values) : await createProduct(values);
+      await syncProductCategories(saved.id, values.categoryIds.map(Number));
+      notifications.show({ color: 'teal', title: editing ? 'Product updated' : 'Product created', message: saved.name });
+      navigate('/admin/products');
+    } catch (err) {
+      const fieldErrors = Object.fromEntries(
+        Object.entries(toFormErrors(err)).map(([k, v]) => [FIELD_MAP[k] ?? k, v]),
+      );
+      form.setErrors(fieldErrors);
+      setServerError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <form onSubmit={form.onSubmit(handleSubmit)}>
@@ -44,9 +97,13 @@ export default function ProductForm() {
         <Title order={2}>{editing ? 'Edit product' : 'Add product'}</Title>
         <Group gap="sm">
           <Button component={Link} to="/admin/products" variant="default">Cancel</Button>
-          <Button type="submit">{editing ? 'Save changes' : 'Create product'}</Button>
+          <Button type="submit" loading={saving}>{editing ? 'Save changes' : 'Create product'}</Button>
         </Group>
       </Group>
+
+      {serverError && (
+        <Alert color="red" variant="light" icon={<IconAlertCircle size={16} />} mb="lg">{serverError}</Alert>
+      )}
 
       <Grid gutter="lg">
         <Grid.Col span={{ base: 12, md: 8 }}>
@@ -62,13 +119,10 @@ export default function ProductForm() {
             <Paper withBorder p="lg">
               <Title order={4} mb="md">Pricing & inventory</Title>
               <Grid>
-                <Grid.Col span={{ base: 12, sm: 4 }}>
+                <Grid.Col span={{ base: 12, sm: 6 }}>
                   <NumberInput label="Price" prefix="$" min={0} decimalScale={2} withAsterisk {...form.getInputProps('price')} />
                 </Grid.Col>
-                <Grid.Col span={{ base: 12, sm: 4 }}>
-                  <NumberInput label="Compare-at price" prefix="$" min={0} decimalScale={2} description="Shown as a sale" {...form.getInputProps('comparePrice')} />
-                </Grid.Col>
-                <Grid.Col span={{ base: 12, sm: 4 }}>
+                <Grid.Col span={{ base: 12, sm: 6 }}>
                   <NumberInput label="Stock quantity" min={0} allowDecimal={false} withAsterisk {...form.getInputProps('stock')} />
                 </Grid.Col>
               </Grid>
@@ -80,21 +134,28 @@ export default function ProductForm() {
           <Stack gap="lg">
             <Paper withBorder p="lg">
               <Title order={4} mb="md">Image</Title>
-              <Paper withBorder radius="md" mb="md" style={{ overflow: 'hidden' }} bg="gray.0">
+              <Paper withBorder radius="md" mb="md" style={{ overflow: 'hidden' }}>
                 <AspectRatio ratio={1}>
-                  {form.values.image ? (
-                    <Image src={form.values.image} alt="Preview" />
-                  ) : (
-                    <Center>
-                      <Stack align="center" gap={4} c="dimmed">
-                        <IconPhoto size={36} stroke={1.3} />
-                        <Text fz="sm">No image yet</Text>
-                      </Stack>
-                    </Center>
-                  )}
+                  <ProductImage src={preview ?? product?.image} alt="Preview" iconSize={36} />
                 </AspectRatio>
               </Paper>
-              <TextInput label="Image URL" placeholder="https://..." {...form.getInputProps('image')} />
+              <Group gap="xs">
+                <FileButton onChange={(file) => form.setFieldValue('image', file)} accept="image/png,image/jpeg,image/webp">
+                  {(props) => (
+                    <Button {...props} variant="light" leftSection={<IconUpload size={16} />} style={{ flex: 1 }}>
+                      {product?.image || pickedFile ? 'Change image' : 'Upload image'}
+                    </Button>
+                  )}
+                </FileButton>
+                {pickedFile && (
+                  <Button variant="subtle" color="gray" onClick={() => form.setFieldValue('image', null)} leftSection={<IconX size={14} />}>
+                    Undo
+                  </Button>
+                )}
+              </Group>
+              <Text fz="xs" c={form.errors.image ? 'red' : 'dimmed'} mt={6}>
+                {form.errors.image ?? (pickedFile ? pickedFile.name : `JPG, PNG or WEBP · up to ${MAX_IMAGE_MB} MB`)}
+              </Text>
             </Paper>
 
             <Paper withBorder p="lg">
@@ -104,11 +165,14 @@ export default function ProductForm() {
                   label="Categories"
                   placeholder="Select categories"
                   data={categories.map((c) => ({ value: String(c.id), label: c.name }))}
-                  withAsterisk
                   searchable
                   {...form.getInputProps('categoryIds')}
                 />
-                <Switch label="Featured on home page" {...form.getInputProps('featured', { type: 'checkbox' })} />
+                <Switch
+                  label="Visible in store"
+                  description="Inactive products are hidden from the store and this panel."
+                  {...form.getInputProps('isActive', { type: 'checkbox' })}
+                />
               </Stack>
             </Paper>
           </Stack>

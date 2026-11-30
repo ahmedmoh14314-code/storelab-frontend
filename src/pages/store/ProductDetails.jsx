@@ -1,29 +1,41 @@
 import { useState } from 'react';
 import {
-  Anchor, AspectRatio, Badge, Breadcrumbs, Button, Container, Divider, Grid, Group, Image,
-  Paper, Rating, SimpleGrid, Stack, Tabs, Text, ThemeIcon, Title,
+  Anchor, AspectRatio, Badge, Breadcrumbs, Button, Container, Divider, Grid, Group,
+  Paper, SimpleGrid, Stack, Tabs, Text, ThemeIcon, Title,
 } from '@mantine/core';
-import { notifications } from '@mantine/notifications';
 import {
-  IconPackageOff, IconRotateClockwise, IconShieldCheck, IconShoppingBagPlus, IconTruckDelivery,
+  IconCash, IconPackageOff, IconShieldCheck, IconShoppingBagPlus, IconTruckDelivery,
 } from '@tabler/icons-react';
 import { Link, useParams } from 'react-router-dom';
 
 import EmptyBlock from '../../components/EmptyBlock';
+import ErrorState from '../../components/ErrorState';
+import LoadingState from '../../components/LoadingState';
 import PriceText from '../../components/PriceText';
 import ProductCard from '../../components/ProductCard';
+import ProductImage from '../../components/ProductImage';
 import QuantityInput from '../../components/QuantityInput';
 import StockBadge from '../../components/StockBadge';
 import { useCart } from '../../context/CartContext';
-import { getCategory, getProduct, products } from '../../data/products';
+import { useApi } from '../../hooks/useApi';
+import { getProduct, getProducts } from '../../services/catalog';
+
+const loadProductPage = async (id) => {
+  const [product, all] = await Promise.all([getProduct(id), getProducts()]);
+  const categoryIds = product.categories.map((c) => c.id);
+  const related = all
+    .filter((p) => p.id !== product.id && p.categories.some((c) => categoryIds.includes(c.id)))
+    .slice(0, 4);
+  return { product, related };
+};
 
 export default function ProductDetails() {
   const { id } = useParams();
-  const product = getProduct(id);
-  const { addItem } = useCart();
-  const [qty, setQty] = useState(1);
+  const { data, loading, error, reload } = useApi(() => loadProductPage(id), [id]);
 
-  if (!product) {
+  if (loading) return <LoadingState />;
+
+  if (error?.status === 404) {
     return (
       <Container py={64}>
         <EmptyBlock
@@ -37,22 +49,40 @@ export default function ProductDetails() {
     );
   }
 
-  const category = getCategory(product.categoryIds[0]);
-  const soldOut = product.stock === 0;
-  const related = products
-    .filter((p) => p.id !== product.id && p.categoryIds.some((c) => product.categoryIds.includes(c)))
-    .slice(0, 4);
+  if (error) {
+    return (
+      <Container py={64}>
+        <ErrorState error={error} onRetry={reload} title="Could not load this product" />
+      </Container>
+    );
+  }
 
-  const handleAdd = () => {
-    addItem(product, qty);
-    notifications.show({ color: 'teal', title: 'Added to cart', message: `${qty} × ${product.name}` });
+  // `key` resets the quantity when navigating to another product.
+  return <ProductView key={data.product.id} product={data.product} related={data.related} />;
+}
+
+function ProductView({ product, related }) {
+  const { addItem } = useCart();
+  const [qty, setQty] = useState(1);
+  const [adding, setAdding] = useState(false);
+  const soldOut = product.stock === 0;
+  const mainCategory = product.categories[0];
+
+  const handleAdd = async () => {
+    setAdding(true);
+    await addItem(product, qty);
+    setAdding(false);
   };
 
   return (
     <Container py={{ base: 'xl', md: 48 }}>
       <Breadcrumbs mb="xl" fz="sm">
         <Anchor component={Link} to="/">Home</Anchor>
-        <Anchor component={Link} to={`/products?category=${category.id}`}>{category.name}</Anchor>
+        {mainCategory ? (
+          <Anchor component={Link} to={`/products?category=${mainCategory.id}`}>{mainCategory.name}</Anchor>
+        ) : (
+          <Anchor component={Link} to="/products">Shop</Anchor>
+        )}
         <Text fz="sm" c="dimmed" lineClamp={1}>{product.name}</Text>
       </Breadcrumbs>
 
@@ -60,7 +90,7 @@ export default function ProductDetails() {
         <Grid.Col span={{ base: 12, md: 6 }}>
           <Paper withBorder radius="xl" style={{ overflow: 'hidden' }}>
             <AspectRatio ratio={1}>
-              <Image src={product.image} alt={product.name} />
+              <ProductImage src={product.image} alt={product.name} iconSize={80} />
             </AspectRatio>
           </Paper>
         </Grid.Col>
@@ -69,23 +99,21 @@ export default function ProductDetails() {
           <Stack gap="lg">
             <Stack gap="xs">
               <Group gap="xs">
-                {product.categoryIds.map((cid) => (
-                  <Badge key={cid} variant="light">{getCategory(cid).name}</Badge>
+                {product.categories.map((c) => (
+                  <Badge key={c.id} variant="light" component={Link} to={`/products?category=${c.id}`} style={{ cursor: 'pointer' }}>
+                    {c.name}
+                  </Badge>
                 ))}
               </Group>
               <Title order={1} fz={{ base: 28, md: 36 }}>{product.name}</Title>
-              <Group gap="xs">
-                <Rating value={product.rating} fractions={10} readOnly size="sm" />
-                <Text fz="sm" c="dimmed">{product.rating} · {product.reviews} reviews</Text>
-              </Group>
             </Stack>
 
             <Group justify="space-between" align="center">
-              <PriceText price={product.price} comparePrice={product.comparePrice} size={28} />
+              <PriceText price={product.price} size={28} />
               <StockBadge stock={product.stock} size="lg" />
             </Group>
 
-            <Text c="dimmed" lh={1.7}>{product.description}</Text>
+            <Text c="dimmed" lh={1.7}>{product.description || 'No description available.'}</Text>
 
             <Divider />
 
@@ -99,6 +127,7 @@ export default function ProductDetails() {
                 leftSection={<IconShoppingBagPlus size={20} />}
                 onClick={handleAdd}
                 disabled={soldOut}
+                loading={adding}
               >
                 {soldOut ? 'Out of stock' : 'Add to cart'}
               </Button>
@@ -106,9 +135,9 @@ export default function ProductDetails() {
 
             <SimpleGrid cols={{ base: 1, xs: 3 }} spacing="sm">
               {[
-                [IconTruckDelivery, 'Free delivery over $100'],
-                [IconRotateClockwise, '30-day returns'],
-                [IconShieldCheck, '1-year warranty'],
+                [IconTruckDelivery, 'Free delivery'],
+                [IconCash, 'Cash on delivery'],
+                [IconShieldCheck, 'Quality checked'],
               ].map(([Icon, text]) => (
                 <Group key={text} gap="xs" wrap="nowrap">
                   <ThemeIcon variant="light" radius="xl" size="md"><Icon size={16} /></ThemeIcon>
@@ -125,12 +154,12 @@ export default function ProductDetails() {
               <Tabs.Panel value="details" pt="md">
                 <Stack gap={6}>
                   <Text fz="sm"><b>SKU:</b> SL-{String(product.id).padStart(4, '0')}</Text>
-                  <Text fz="sm"><b>Category:</b> {product.categoryIds.map((c) => getCategory(c).name).join(', ')}</Text>
+                  <Text fz="sm"><b>Category:</b> {product.categories.map((c) => c.name).join(', ') || '—'}</Text>
                   <Text fz="sm"><b>Availability:</b> {soldOut ? 'Out of stock' : `${product.stock} units`}</Text>
                 </Stack>
               </Tabs.Panel>
               <Tabs.Panel value="shipping" pt="md">
-                <Text fz="sm" c="dimmed">Orders ship within 1–2 business days. Standard delivery takes 3–5 business days.</Text>
+                <Text fz="sm" c="dimmed">Orders ship within 1–2 business days. Shipping is free and you pay on delivery.</Text>
               </Tabs.Panel>
             </Tabs>
           </Stack>

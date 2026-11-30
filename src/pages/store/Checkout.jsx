@@ -1,48 +1,69 @@
 import { useState } from 'react';
 import {
-  Button, Container, Grid, Group, Image, Indicator, Paper, Radio, SimpleGrid, Stack, Text,
+  Alert, Box, Button, Container, Grid, Group, Indicator, Paper, Radio, SimpleGrid, Stack, Text,
   Textarea, TextInput, ThemeIcon, Title,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
-import { IconCash, IconCircleCheck, IconShoppingCartOff } from '@tabler/icons-react';
+import { IconAlertCircle, IconCash, IconCircleCheck, IconShoppingCartOff } from '@tabler/icons-react';
 import { Link } from 'react-router-dom';
 
 import EmptyBlock from '../../components/EmptyBlock';
+import LoadingState from '../../components/LoadingState';
 import OrderSummary from '../../components/OrderSummary';
+import ProductImage from '../../components/ProductImage';
+import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
+import { checkout } from '../../services/orders';
 import { formatPrice } from '../../utils/format';
 
 export default function Checkout() {
-  const { items, subtotal, clear } = useCart();
-  const [placed, setPlaced] = useState(false);
+  const { user } = useAuth();
+  const { items, subtotal, loading, refresh } = useCart();
+  const [placedOrder, setPlacedOrder] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [serverError, setServerError] = useState(null);
 
   const form = useForm({
-    initialValues: { name: '', email: '', phone: '', address: '', city: '', postalCode: '', notes: '', payment: 'cod' },
+    initialValues: { name: user?.name ?? '', phone: '', address: '', city: '', postalCode: '', payment: 'cod' },
     validate: {
       name: (v) => (v.trim() ? null : 'Full name is required'),
-      email: (v) => (/^\S+@\S+\.\S+$/.test(v) ? null : 'Enter a valid email'),
       phone: (v) => (v.trim().length >= 7 ? null : 'Enter a valid phone number'),
       address: (v) => (v.trim() ? null : 'Address is required'),
       city: (v) => (v.trim() ? null : 'City is required'),
     },
   });
 
-  // UI only: the API call to create the order goes here later.
-  const handleSubmit = () => {
-    setPlaced(true);
-    clear();
+  const handleSubmit = async (values) => {
+    setSubmitting(true);
+    setServerError(null);
+    try {
+      const order = await checkout({
+        shipping_name: values.name.trim(),
+        shipping_phone: values.phone.trim(),
+        // The API stores the address as one text field.
+        shipping_address: [values.address, values.city, values.postalCode].map((s) => s.trim()).filter(Boolean).join(', '),
+      });
+      setPlacedOrder(order);
+      await refresh();
+    } catch (error) {
+      setServerError(error.message);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  if (placed) {
+  if (placedOrder) {
     return (
       <Container size="sm" py={80}>
         <Paper withBorder p={{ base: 'xl', sm: 48 }}>
           <Stack align="center" ta="center" gap="sm">
             <ThemeIcon size={72} radius="xl" color="teal" variant="light"><IconCircleCheck size={40} /></ThemeIcon>
             <Title order={2}>Thank you for your order!</Title>
-            <Text c="dimmed" maw={420}>We've received your order and will send you a confirmation email shortly.</Text>
+            <Text c="dimmed" maw={420}>
+              Order <b>#{placedOrder.id}</b> was placed successfully. Total: <b>{formatPrice(placedOrder.total)}</b>, paid on delivery.
+            </Text>
             <Group mt="md">
-              <Button component={Link} to="/orders">View my orders</Button>
+              <Button component={Link} to={`/orders/${placedOrder.id}`}>View order</Button>
               <Button component={Link} to="/products" variant="default">Continue shopping</Button>
             </Group>
           </Stack>
@@ -50,6 +71,8 @@ export default function Checkout() {
       </Container>
     );
   }
+
+  if (loading && items.length === 0) return <LoadingState />;
 
   if (items.length === 0) {
     return (
@@ -76,17 +99,15 @@ export default function Checkout() {
               <Paper withBorder p="lg">
                 <Title order={4} mb="md">Shipping information</Title>
                 <Stack gap="md">
-                  <TextInput label="Full name" placeholder="John Doe" withAsterisk {...form.getInputProps('name')} />
                   <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                    <TextInput label="Email" placeholder="you@example.com" withAsterisk {...form.getInputProps('email')} />
+                    <TextInput label="Full name" placeholder="John Doe" withAsterisk {...form.getInputProps('name')} />
                     <TextInput label="Phone" placeholder="+1 555 000 000" withAsterisk {...form.getInputProps('phone')} />
                   </SimpleGrid>
-                  <TextInput label="Street address" placeholder="123 Main Street" withAsterisk {...form.getInputProps('address')} />
+                  <Textarea label="Street address" placeholder="Street, building, apartment" withAsterisk autosize minRows={2} {...form.getInputProps('address')} />
                   <SimpleGrid cols={{ base: 1, sm: 2 }}>
                     <TextInput label="City" placeholder="City" withAsterisk {...form.getInputProps('city')} />
-                    <TextInput label="Postal code" placeholder="12345" {...form.getInputProps('postalCode')} />
+                    <TextInput label="Postal code" placeholder="12345 (optional)" {...form.getInputProps('postalCode')} />
                   </SimpleGrid>
-                  <Textarea label="Order notes" placeholder="Anything we should know? (optional)" autosize minRows={2} {...form.getInputProps('notes')} />
                 </Stack>
               </Paper>
 
@@ -112,10 +133,12 @@ export default function Checkout() {
             <Paper withBorder p="lg" pos="sticky" top={130}>
               <Title order={4} mb="md">Order summary</Title>
               <Stack gap="sm" mb="lg">
-                {items.map(({ product, quantity }) => (
-                  <Group key={product.id} wrap="nowrap" gap="sm">
+                {items.map(({ id, product, quantity }) => (
+                  <Group key={id} wrap="nowrap" gap="sm">
                     <Indicator label={quantity} size={18} color="gray.7">
-                      <Image src={product.image} w={56} h={56} radius="md" alt={product.name} />
+                      <Box w={56} h={56} style={{ borderRadius: 'var(--mantine-radius-md)', overflow: 'hidden' }}>
+                        <ProductImage src={product.image} alt={product.name} h="100%" iconSize={20} />
+                      </Box>
                     </Indicator>
                     <Text fz="sm" fw={500} style={{ flex: 1 }} lineClamp={2}>{product.name}</Text>
                     <Text fz="sm" fw={600}>{formatPrice(product.price * quantity)}</Text>
@@ -123,7 +146,10 @@ export default function Checkout() {
                 ))}
               </Stack>
               <OrderSummary subtotal={subtotal} />
-              <Button type="submit" fullWidth size="md" mt="lg">Place order</Button>
+              {serverError && (
+                <Alert color="red" variant="light" icon={<IconAlertCircle size={16} />} mt="md">{serverError}</Alert>
+              )}
+              <Button type="submit" fullWidth size="md" mt="lg" loading={submitting}>Place order</Button>
               <Text fz="xs" c="dimmed" ta="center" mt="sm">By placing your order you agree to our terms.</Text>
             </Paper>
           </Grid.Col>

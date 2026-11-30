@@ -1,13 +1,19 @@
 import { useState } from 'react';
-import { Button, PasswordInput, Stack, Text, TextInput, ThemeIcon, Title } from '@mantine/core';
+import { Alert, Button, PasswordInput, Stack, Text, TextInput, ThemeIcon, Title } from '@mantine/core';
 import { useForm } from '@mantine/form';
-import { IconCircleCheck, IconLock, IconMail } from '@tabler/icons-react';
+import { IconAlertCircle, IconCircleCheck, IconLock, IconMail } from '@tabler/icons-react';
 import { Link, useSearchParams } from 'react-router-dom';
 
-// Laravel reset links usually look like /reset-password?token=...&email=...
+import { resetPassword } from '../../services/auth';
+import { toFormErrors } from '../../services/api';
+
+// The API emails links like /reset-password?token=...&email=...
 export default function ResetPassword() {
   const [params] = useSearchParams();
+  const token = params.get('token');
   const [done, setDone] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [serverError, setServerError] = useState(null);
 
   const form = useForm({
     initialValues: { email: params.get('email') ?? '', password: '', password_confirmation: '' },
@@ -18,8 +24,19 @@ export default function ResetPassword() {
     },
   });
 
-  // UI only: connect to the reset-password endpoint later (send params.get('token') too).
-  const handleSubmit = () => setDone(true);
+  const handleSubmit = async (values) => {
+    setSubmitting(true);
+    setServerError(null);
+    try {
+      await resetPassword({ ...values, email: values.email.trim(), token });
+      setDone(true);
+    } catch (error) {
+      form.setErrors(toFormErrors(error));
+      setServerError(error.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   if (done) {
     return (
@@ -39,10 +56,16 @@ export default function ResetPassword() {
           <Title order={2}>Set a new password</Title>
           <Text c="dimmed" fz="sm">Choose a strong password you haven't used before.</Text>
         </Stack>
+        {!token && (
+          <Alert color="orange" variant="light" icon={<IconAlertCircle size={16} />}>
+            This page needs the link from your reset email. <Link to="/forgot-password">Request a new link</Link>.
+          </Alert>
+        )}
+        {serverError && <Alert color="red" variant="light" icon={<IconAlertCircle size={16} />}>{serverError}</Alert>}
         <TextInput label="Email" placeholder="you@example.com" leftSection={<IconMail size={16} />} {...form.getInputProps('email')} />
         <PasswordInput label="New password" placeholder="At least 8 characters" leftSection={<IconLock size={16} />} {...form.getInputProps('password')} />
         <PasswordInput label="Confirm new password" placeholder="Repeat your password" leftSection={<IconLock size={16} />} {...form.getInputProps('password_confirmation')} />
-        <Button type="submit" fullWidth size="md">Reset password</Button>
+        <Button type="submit" fullWidth size="md" loading={submitting} disabled={!token}>Reset password</Button>
       </Stack>
     </form>
   );
