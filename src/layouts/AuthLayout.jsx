@@ -1,61 +1,49 @@
-import { Anchor, Box, Center, Group, Paper, SimpleGrid, Stack, Text, ThemeIcon, Title } from '@mantine/core';
-import { IconArrowLeft, IconLock, IconTruckDelivery, IconRotateClockwise } from '@tabler/icons-react';
+import { Anchor, Box, Container, Group, Paper, Stack, Text } from '@mantine/core';
+import { IconArrowLeft } from '@tabler/icons-react';
 import { Link, Outlet } from 'react-router-dom';
 
 import Logo from '../components/Logo';
 
 const YEAR = new Date().getFullYear();
 
-const PERKS = [
-  { icon: IconTruckDelivery, text: 'Free shipping on orders over $100' },
-  { icon: IconRotateClockwise, text: '30-day hassle-free returns' },
-  { icon: IconLock, text: 'Secure checkout, always' },
-];
-
+// Centered-card sign-in shell, in the spirit of Shopify / Stripe / Apple ID:
+// one focused task, nothing competing for attention.
 export default function AuthLayout() {
   return (
-    <SimpleGrid cols={{ base: 1, md: 2 }} spacing={0} mih="100vh">
-      <Box
-        visibleFrom="md"
-        p={56}
-        c="white"
-        style={{
-          background:
-            'linear-gradient(160deg, rgba(26,43,76,0.92), rgba(26,43,76,0.75)), url(https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=1200&q=80) center/cover',
-        }}
-      >
-        <Stack justify="space-between" h="100%">
-          <Logo inverted />
-          <Stack gap="lg" maw={420}>
-            <Title order={1} c="white" fz={40} lh={1.15}>
-              Everything you love, in one simple store.
-            </Title>
-            <Stack gap="sm">
-              {PERKS.map(({ icon: Icon, text }) => (
-                <Group key={text} gap="sm">
-                  <ThemeIcon variant="white" color="navy" radius="xl"><Icon size={16} /></ThemeIcon>
-                  <Text>{text}</Text>
-                </Group>
-              ))}
-            </Stack>
-          </Stack>
-          <Text fz="sm" c="gray.4">© {YEAR} StoreLab</Text>
-        </Stack>
+    <Stack mih="100vh" gap={0} bg="gray.0">
+      <Container size="lg" w="100%" py="lg">
+        <Group justify="space-between">
+          <Logo />
+          <Anchor component={Link} to="/" fz="sm" c="dimmed" fw={500} underline="hover">
+            <Group gap={6}><IconArrowLeft size={16} /> Back to store</Group>
+          </Anchor>
+        </Group>
+      </Container>
+
+      <Box style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }} px="md" py="xl">
+        <Paper
+          w="100%"
+          maw={420}
+          radius="lg"
+          p={{ base: 'xl', sm: 40 }}
+          bg="white"
+          style={{
+            border: '1px solid var(--mantine-color-gray-2)',
+            boxShadow: '0 1px 2px rgba(16,24,40,0.04), 0 12px 32px -12px rgba(16,24,40,0.12)',
+          }}
+        >
+          <Outlet />
+        </Paper>
       </Box>
 
-      <Center bg="gray.0" p={{ base: 'md', sm: 'xl' }}>
-        <Stack w="100%" maw={440} gap="lg">
-          <Group justify="space-between">
-            <Box hiddenFrom="md"><Logo /></Box>
-            <Anchor component={Link} to="/" fz="sm" c="dimmed" ml="auto">
-              <Group gap={4}><IconArrowLeft size={14} /> Back to store</Group>
-            </Anchor>
-          </Group>
-          <Paper withBorder shadow="sm" p={{ base: 'lg', sm: 'xl' }}>
-            <Outlet />
-          </Paper>
-        </Stack>
-      </Center>
-    </SimpleGrid>
+      <Container size="lg" w="100%" py="lg">
+        <Group justify="center" gap="lg">
+          <Text fz="xs" c="dimmed">© {YEAR} StoreLab</Text>
+          <Anchor component={Link} to="/" fz="xs" c="dimmed">Help</Anchor>
+          <Anchor component={Link} to="/" fz="xs" c="dimmed">Privacy</Anchor>
+          <Anchor component={Link} to="/" fz="xs" c="dimmed">Terms</Anchor>
+        </Group>
+      </Container>
+    </Stack>
   );
 }

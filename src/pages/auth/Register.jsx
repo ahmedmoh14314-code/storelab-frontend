@@ -1,9 +1,17 @@
-import { Anchor, Button, Checkbox, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
+import { useState } from 'react';
+import { Alert, Anchor, Button, Checkbox, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useForm } from '@mantine/form';
-import { IconLock, IconMail, IconUser } from '@tabler/icons-react';
+import { IconAlertCircle } from '@tabler/icons-react';
 import { Link } from 'react-router-dom';
 
+import { useAuth } from '../../context/AuthContext';
+import { toFormErrors } from '../../services/api';
+
 export default function Register() {
+  const { register } = useAuth();
+  const [submitting, setSubmitting] = useState(false);
+  const [serverError, setServerError] = useState(null);
+
   const form = useForm({
     initialValues: { name: '', email: '', password: '', password_confirmation: '', terms: false },
     validate: {
@@ -15,24 +23,37 @@ export default function Register() {
     },
   });
 
-  // UI only: connect to the register endpoint later.
-  const handleSubmit = () => {};
+  const handleSubmit = async ({ name, email, password, password_confirmation }) => {
+    setSubmitting(true);
+    setServerError(null);
+    try {
+      // GuestOnly redirects to the store once the user is set.
+      await register({ name: name.trim(), email: email.trim(), password, password_confirmation });
+    } catch (error) {
+      const fieldErrors = toFormErrors(error);
+      form.setErrors(fieldErrors);
+      if (Object.keys(fieldErrors).length === 0) setServerError(error.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
-    <form onSubmit={form.onSubmit(handleSubmit)}>
-      <Stack gap="md">
+    <form onSubmit={form.onSubmit(handleSubmit)} noValidate>
+      <Stack gap="lg">
         <Stack gap={4}>
-          <Title order={2}>Create an account</Title>
-          <Text c="dimmed" fz="sm">Join StoreLab and start shopping in minutes.</Text>
+          <Title order={1} fz={26} fw={700}>Create your account</Title>
+          <Text c="dimmed" fz="sm">Shop faster and keep track of your orders</Text>
         </Stack>
-        <TextInput label="Full name" placeholder="John Doe" leftSection={<IconUser size={16} />} {...form.getInputProps('name')} />
-        <TextInput label="Email" placeholder="you@example.com" leftSection={<IconMail size={16} />} {...form.getInputProps('email')} />
-        <PasswordInput label="Password" placeholder="At least 8 characters" leftSection={<IconLock size={16} />} {...form.getInputProps('password')} />
-        <PasswordInput label="Confirm password" placeholder="Repeat your password" leftSection={<IconLock size={16} />} {...form.getInputProps('password_confirmation')} />
+        {serverError && <Alert color="red" variant="light" icon={<IconAlertCircle size={16} />}>{serverError}</Alert>}
+        <TextInput size="md" label="Full name" autoComplete="name" {...form.getInputProps('name')} />
+        <TextInput size="md" label="Email" type="email" autoComplete="email" {...form.getInputProps('email')} />
+        <PasswordInput size="md" label="Password" description="At least 8 characters" autoComplete="new-password" {...form.getInputProps('password')} />
+        <PasswordInput size="md" label="Confirm password" autoComplete="new-password" {...form.getInputProps('password_confirmation')} />
         <Checkbox label="I agree to the terms and privacy policy" {...form.getInputProps('terms', { type: 'checkbox' })} />
-        <Button type="submit" fullWidth size="md">Create account</Button>
+        <Button type="submit" fullWidth size="md" color="dark" loading={submitting}>Create account</Button>
         <Text ta="center" fz="sm" c="dimmed">
-          Already have an account? <Anchor component={Link} to="/login" fw={600}>Sign in</Anchor>
+          Already have an account? <Anchor component={Link} to="/login" fz="sm" fw={600}>Sign in</Anchor>
         </Text>
       </Stack>
     </form>
